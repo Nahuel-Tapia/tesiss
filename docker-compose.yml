@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: tesis-postgres-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-logistica_sanjuan}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-logistica_sanjuan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  optimizer-cv:
+    build:
+      context: ./optimizer-cv-service
+      dockerfile: Dockerfile
+    container_name: tesis-optimizer-cv
+    restart: unless-stopped
+    environment:
+      OSRM_URL: ${OSRM_URL:-https://router.project-osrm.org}
+    ports:
+      - "8000:8000"
+
+  backend-api:
+    build:
+      context: ./backend-api
+      dockerfile: Dockerfile
+    container_name: tesis-backend-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      optimizer-cv:
+        condition: service_started
+    environment:
+      PORT: 3001
+      DB_DRIVER: postgres
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres123}@postgres:5432/${POSTGRES_DB:-logistica_sanjuan}
+      OPTIMIZER_SERVICE_URL: http://optimizer-cv:8000
+      JWT_SECRET: ${JWT_SECRET:-cambiar-en-produccion-secreto-tesis-san-juan-2026}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-cambiar-en-produccion-refresh-tesis-san-juan-2026}
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "3001:3001"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: tesis-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend-api
+    environment:
+      VITE_API_URL: http://localhost:3001/api/v1
+    ports:
+      - "5173:80"
+
+volumes:
+  pgdata:
