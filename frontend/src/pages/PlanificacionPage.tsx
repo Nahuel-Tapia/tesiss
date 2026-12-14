@@ -1,8 +1,19 @@
-import { AlertTriangle, Box, CheckCircle2, Compass, Layers, Route as RouteIcon } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Box,
+  Check,
+  CheckCircle2,
+  Compass,
+  Route as RouteIcon,
+  Truck,
+} from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ApiError, apiRequest } from '../api/client';
 import { SanJuanRouteMap } from '../components/SanJuanRouteMap';
 import { TruckCargo3DViewer } from '../components/TruckCargo3DViewer';
+import { AlertBanner, EmptyState, PageHeader, StatusBadge } from '../components/ui/Primitives';
 import { BinPackingResult, HojaRuta, Pedido, Vehiculo } from '../types';
 
 interface PlanResult {
@@ -24,6 +35,7 @@ interface PlanResult {
 }
 
 export const PlanificacionPage: React.FC = () => {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [vehiculos, setVehiculos] = useState<Vehiculo[]>([]);
   const [selectedPedidos, setSelectedPedidos] = useState<number[]>([]);
@@ -59,6 +71,23 @@ export const PlanificacionPage: React.FC = () => {
     load();
   }, []);
 
+  const resumenSeleccion = useMemo(() => {
+    let bultos = 0;
+    let pesoKg = 0;
+    let volM3 = 0;
+    for (const p of pedidos) {
+      if (!selectedPedidos.includes(p.id)) continue;
+      for (const d of p.detalles) {
+        bultos += d.cantidad;
+        if (d.dimensionVigente) {
+          pesoKg += d.cantidad * d.dimensionVigente.pesoUnitarioKg;
+          volM3 += (d.cantidad * d.dimensionVigente.volumenCm3) / 1_000_000;
+        }
+      }
+    }
+    return { bultos, pesoKg: Number(pesoKg.toFixed(1)), volM3: Number(volM3.toFixed(2)) };
+  }, [pedidos, selectedPedidos]);
+
   const togglePedido = (id: number) => {
     setBpRes(null);
     setSelectedPedidos((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -78,6 +107,8 @@ export const PlanificacionPage: React.FC = () => {
         }),
       });
       setBpRes(res);
+      setStep(2);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Error ejecutando simulación 3D Bin Packing');
     } finally {
@@ -100,6 +131,8 @@ export const PlanificacionPage: React.FC = () => {
       });
       setPlanRes(res);
       setActiveHojaIdx(0);
+      setStep(3);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       await load();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Error ejecutando motor de ruteo CVRP');
@@ -108,328 +141,441 @@ export const PlanificacionPage: React.FC = () => {
     }
   };
 
-  const canAdvanceToRouting =
-    selectedPedidos.length > 0 && (modo === 'CVRP' || (bpRes !== null && bpRes.resultado.aprobado));
-
   const activeHoja = planRes?.hojasRuta[activeHojaIdx] ?? null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Planificación: Cubicaje 3D y Ruteo CVRP/TSP (HU-05 / HU-06)</h2>
-          <p className="text-sm text-slate-500">
-            Validación geométrica tridimensional (First Fit Decreasing + LIFO) y optimización cartográfica con Google OR-Tools + OpenStreetMap/Haversine.
-          </p>
-        </div>
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs font-semibold">
-          <button
-            onClick={() => { setModo('SINGLE'); setPlanRes(null); }}
-            className={`px-3 py-1.5 rounded-md cursor-pointer ${
-              modo === 'SINGLE' ? 'bg-[#0F2A4A] text-white' : 'text-slate-600'
-            }`}
-          >
-            Modo Asistido (1 Vehículo)
-          </button>
-          <button
-            onClick={() => { setModo('CVRP'); setBpRes(null); }}
-            className={`px-3 py-1.5 rounded-md cursor-pointer ${
-              modo === 'CVRP' ? 'bg-[#0F2A4A] text-white' : 'text-slate-600'
-            }`}
-          >
-            Modo Flota Automática (CVRP)
-          </button>
+    <div className="space-y-5 pb-20 lg:pb-4">
+      <PageHeader
+        title="Armar Viaje: Carga 3D y Ruta"
+        subtitle="Elegí las escuelas, verificá cómo entran los bultos en el camión y generá el recorrido óptimo."
+        actions={
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-bold w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setModo('SINGLE');
+                setStep(1);
+              }}
+              className={`flex-1 sm:flex-none px-3 py-2 rounded-lg transition cursor-pointer ${
+                modo === 'SINGLE' ? 'bg-[#0B2545] text-white' : 'text-slate-600'
+              }`}
+            >
+              1 Vehículo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setModo('CVRP');
+                setBpRes(null);
+                setStep(1);
+              }}
+              className={`flex-1 sm:flex-none px-3 py-2 rounded-lg transition cursor-pointer ${
+                modo === 'CVRP' ? 'bg-[#0B2545] text-white' : 'text-slate-600'
+              }`}
+            >
+              Flota Auto (CVRP)
+            </button>
+          </div>
+        }
+      />
+
+      {/* Stepper Visual Guiado */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-2 sm:p-3">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-3">
+          {[
+            { n: 1 as const, label: '1. Pedidos', done: selectedPedidos.length > 0 && step > 1, enabled: true },
+            { n: 2 as const, label: '2. Carga 3D', done: Boolean(bpRes?.resultado.aprobado) && step > 2, enabled: modo === 'SINGLE' && Boolean(bpRes) },
+            { n: 3 as const, label: '3. Ruta Mapa', done: Boolean(planRes), enabled: Boolean(planRes) },
+          ].map((s) => {
+            const active = step === s.n;
+            return (
+              <button
+                key={s.n}
+                type="button"
+                disabled={!s.enabled}
+                onClick={() => s.enabled && setStep(s.n)}
+                className={`h-10 rounded-xl px-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  active
+                    ? 'bg-[#0B2545] text-white'
+                    : s.done
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-slate-50 text-slate-600'
+                }`}
+              >
+                {s.done && !active && <Check className="h-3.5 w-3.5" />}
+                <span className="truncate">{s.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <AlertBanner variant="error" onClose={() => setError(null)}>{error}</AlertBanner>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Selección de Pedidos */}
-        <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">1. Seleccionar Lote de Pedidos</h3>
-            <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
-              {selectedPedidos.length} seleccionados
-            </span>
-          </div>
-
-          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-            {pedidos.length === 0 ? (
-              <div className="text-xs text-slate-400 py-8 text-center">
-                No hay pedidos pendientes. Sincronice nuevos pedidos en el módulo B2G.
-              </div>
-            ) : (
-              pedidos.map((p) => {
-                const checked = selectedPedidos.includes(p.id);
-                const bultos = p.detalles.reduce((s, d) => s + d.cantidad, 0);
-                const peso = p.detalles.reduce(
-                  (s, d) => s + d.cantidad * (d.dimensionVigente?.pesoUnitarioKg ?? 0),
-                  0
-                );
-                const sinGeo = !p.institucion?.geolocalizacionVerificada;
-                return (
-                  <label
-                    key={p.id}
-                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition ${
-                      checked ? 'border-blue-500 bg-blue-50/40' : 'border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => togglePedido(p.id)}
-                      className="mt-1 accent-blue-700"
-                    />
-                    <div className="flex-1 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">
-                          #{p.id} · {p.institucion?.nombre}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            p.nivelUrgencia === 'ALTA'
-                              ? 'bg-red-100 text-red-700'
-                              : p.nivelUrgencia === 'MEDIA'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {p.nivelUrgencia}
-                        </span>
-                      </div>
-                      <div className="text-slate-500 mt-0.5">
-                        {p.institucion?.departamento} · {bultos} bultos · {peso.toFixed(1)} kg
-                        {sinGeo && (
-                          <span className="ml-2 text-amber-700 font-semibold">⚠ Sin Geo (se aislará C-04)</span>
-                        )}
-                      </div>
-                    </div>
-                  </label>
-                );
-              })
-            )}
-          </div>
-
-          <div className="border-t border-slate-100 pt-4 space-y-3">
-            {modo === 'SINGLE' && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  2. Vehículo Operativo Asignado
-                </label>
-                <select
-                  value={selectedVehiculoId}
-                  onChange={(e) => {
-                    setSelectedVehiculoId(Number(e.target.value));
-                    setBpRes(null);
-                  }}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+      {/* ==================== PASO 1: SELECCIÓN DE PEDIDOS Y VEHÍCULO ==================== */}
+      {step === 1 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-7 space-y-3">
+            {/* Barra de selección rápida */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPedidos(pedidos.filter((p) => p.nivelUrgencia === 'ALTA').map((p) => p.id))}
+                  className="rounded-full bg-white border border-slate-200 hover:border-red-300 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
                 >
-                  {vehiculos.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.patente} — {v.marcaModelo} ({v.capacidadVolumetricaM3.toFixed(1)} m³ / {v.cargaUtilMaximaKg} kg)
-                    </option>
-                  ))}
-                </select>
+                  Solo urgentes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPedidos(pedidos.map((p) => p.id))}
+                  className="rounded-full bg-white border border-slate-200 hover:border-blue-300 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Seleccionar todos ({pedidos.length})
+                </button>
+                {selectedPedidos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPedidos([])}
+                    className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
+              <span className="text-xs font-bold text-blue-700">
+                {selectedPedidos.length} elegidos
+              </span>
+            </div>
+
+            {pedidos.length === 0 ? (
+              <EmptyState
+                icon={<Box className="h-6 w-6" />}
+                title="No hay pedidos pendientes"
+                description="Todos los pedidos actuales ya están en tránsito o entregados. Sincronizá nuevos pedidos desde el menú Pedidos."
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {pedidos.map((p) => {
+                  const checked = selectedPedidos.includes(p.id);
+                  const bultos = p.detalles.reduce((s, d) => s + d.cantidad, 0);
+                  const peso = p.detalles.reduce(
+                    (s, d) => s + d.cantidad * (d.dimensionVigente?.pesoUnitarioKg ?? 0),
+                    0
+                  );
+                  const sinGeo = !p.institucion?.geolocalizacionVerificada;
+                  return (
+                    <label
+                      key={p.id}
+                      className={`flex items-start gap-3 rounded-2xl border p-3.5 sm:p-4 cursor-pointer transition active:scale-[0.99] ${
+                        checked
+                          ? 'border-blue-600 bg-blue-50/50 shadow-xs'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => togglePedido(p.id)}
+                        className="mt-1 h-4 w-4 rounded accent-[#0B2545]"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-sm font-bold text-slate-900 leading-snug">
+                            {p.institucion?.nombre}
+                          </div>
+                          <StatusBadge tone={p.nivelUrgencia === 'ALTA' ? 'red' : p.nivelUrgencia === 'MEDIA' ? 'amber' : 'slate'}>
+                            {p.nivelUrgencia}
+                          </StatusBadge>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
+                          <span>{p.institucion?.departamento}</span>
+                          <span>·</span>
+                          <span className="font-semibold text-slate-700">{bultos} bultos</span>
+                          <span>·</span>
+                          <span className="font-mono">{peso.toFixed(0)} kg</span>
+                          {sinGeo && (
+                            <StatusBadge tone="amber">
+                              <AlertTriangle className="h-3 w-3" /> Sin Geo (C-04)
+                            </StatusBadge>
+                          )}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
             )}
+          </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={usarOsrm}
-                onChange={(e) => setUsarOsrm(e.target.checked)}
-                className="accent-blue-700"
-              />
-              Usar red vial real OSRM (si se desmarca o cae, opera Haversine local C-04)
-            </label>
+          {/* Panel de configuración del viaje */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 lg:sticky lg:top-6">
+              <h2 className="text-sm font-extrabold text-slate-900">Resumen del lote</h2>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              {modo === 'SINGLE' && (
+              <div className="grid grid-cols-3 gap-2 text-center rounded-xl bg-slate-50 p-3 border border-slate-100">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Bultos</div>
+                  <div className="text-lg font-extrabold text-slate-900">{resumenSeleccion.bultos}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Peso</div>
+                  <div className="text-lg font-extrabold text-slate-900">{resumenSeleccion.pesoKg} kg</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Volumen</div>
+                  <div className="text-lg font-extrabold text-slate-900">{resumenSeleccion.volM3} m³</div>
+                </div>
+              </div>
+
+              {modo === 'SINGLE' ? (
+                <div>
+                  <label htmlFor="vehiculo-select" className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Vehículo operativo
+                  </label>
+                  <select
+                    id="vehiculo-select"
+                    value={selectedVehiculoId}
+                    onChange={(e) => {
+                      setSelectedVehiculoId(Number(e.target.value));
+                      setBpRes(null);
+                    }}
+                    className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium focus:border-blue-600 focus:outline-none"
+                  >
+                    {vehiculos.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.patente} — {v.marcaModelo} ({v.capacidadVolumetricaM3.toFixed(1)} m³ · {v.cargaUtilMaximaKg} kg)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-xs text-blue-900 flex items-start gap-2.5">
+                  <Truck className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
+                  <span>
+                    El motor <strong>CVRP</strong> repartirá automáticamente las escuelas entre tus{' '}
+                    <strong>{vehiculos.length} vehículos operativos</strong> optimizando combustible y espacio 3D.
+                  </span>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2.5 text-xs text-slate-600 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={usarOsrm}
+                  onChange={(e) => setUsarOsrm(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[#0B2545]"
+                />
+                <span>Calcular por calles reales (OSRM / OpenStreetMap)</span>
+              </label>
+
+              <div className="hidden lg:block pt-1">
+                {modo === 'SINGLE' ? (
+                  <button
+                    onClick={runCubicaje}
+                    disabled={loadingBp || selectedPedidos.length === 0}
+                    className="w-full h-12 rounded-xl bg-[#0B2545] hover:bg-[#133C6D] text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Box className="h-4 w-4" />
+                    {loadingBp ? 'Simulando carga 3D...' : 'Simular Cubicaje 3D'}
+                    {!loadingBp && <ArrowRight className="h-4 w-4" />}
+                  </button>
+                ) : (
+                  <button
+                    onClick={runRuteo}
+                    disabled={loadingRoute || selectedPedidos.length === 0}
+                    className="w-full h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Compass className="h-4 w-4" />
+                    {loadingRoute ? 'Calculando rutas CVRP...' : 'Optimizar Flota y Trazar Rutas'}
+                    {!loadingRoute && <ArrowRight className="h-4 w-4" />}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Sticky Mobile Action Bar sobre la barra inferior */}
+          <div className="lg:hidden fixed bottom-[68px] inset-x-0 z-30 px-3 pb-2 pointer-events-none">
+            <div className="pointer-events-auto max-w-lg mx-auto rounded-2xl bg-[#0B2545] text-white px-4 py-3 shadow-xl flex items-center justify-between gap-3">
+              <div className="text-xs">
+                <div className="font-extrabold">{selectedPedidos.length} pedidos · {resumenSeleccion.bultos} bultos</div>
+                <div className="text-sky-300 font-mono text-[11px]">{resumenSeleccion.pesoKg} kg · {resumenSeleccion.volM3} m³</div>
+              </div>
+              {modo === 'SINGLE' ? (
                 <button
                   onClick={runCubicaje}
                   disabled={loadingBp || selectedPedidos.length === 0}
-                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50 cursor-pointer"
+                  className="h-10 px-4 rounded-xl bg-white text-[#0B2545] font-extrabold text-xs inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer"
                 >
-                  <Box className="h-4 w-4" />
-                  {loadingBp ? 'Calculando 3D...' : 'Simular Cubicaje 3D'}
+                  {loadingBp ? 'Calculando...' : 'Simular 3D'}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  onClick={runRuteo}
+                  disabled={loadingRoute || selectedPedidos.length === 0}
+                  className="h-10 px-4 rounded-xl bg-emerald-500 text-white font-extrabold text-xs inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer"
+                >
+                  {loadingRoute ? 'Optimizando...' : 'Optimizar'}
+                  <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               )}
-
-              <button
-                onClick={runRuteo}
-                disabled={loadingRoute || !canAdvanceToRouting}
-                title={!canAdvanceToRouting ? 'Primero apruebe el cubicaje 3D (HU-05)' : ''}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <Compass className="h-4 w-4" />
-                {loadingRoute
-                  ? 'Optimizando Ruta...'
-                  : modo === 'CVRP'
-                  ? 'Optimizar Flota CVRP + 3D'
-                  : 'Avanzar al Ruteo Óptimo'}
-              </button>
             </div>
           </div>
         </div>
+      )}
 
-        {/* Panel derecho: Resultados Cubicaje 3D y Visor */}
-        <div className="lg:col-span-7 space-y-4">
-          {bpRes && (
-            <div className="space-y-4">
-              <div
-                className={`rounded-xl border p-4 ${
-                  bpRes.resultado.aprobado
-                    ? 'border-emerald-200 bg-emerald-50/70'
-                    : 'border-red-300 bg-red-50'
-                }`}
+      {/* ==================== PASO 2: RESULTADO DE CARGA 3D ==================== */}
+      {step === 2 && bpRes && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" /> Cambiar pedidos o vehículo
+            </button>
+            {bpRes.resultado.aprobado && (
+              <button
+                onClick={runRuteo}
+                disabled={loadingRoute}
+                className="h-11 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-bold text-sm">
-                    {bpRes.resultado.aprobado ? (
-                      <>
-                        <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                        <span className="text-emerald-900">Cubicaje Aprobado — Pendiente de Ruteo</span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertTriangle className="h-5 w-5 text-red-600" />
-                        <span className="text-red-900">Desborde Volumétrico o de Carga Útil (C-03)</span>
-                      </>
-                    )}
-                  </div>
-                  <span className="text-xs font-mono text-slate-600">
-                    {bpRes.resultado.tiempo_procesamiento_ms} ms · {bpRes.resultado.bultos_ubicados.length}/{bpRes.resultado.total_bultos} bultos
-                  </span>
-                </div>
+                <Compass className="h-4 w-4" />
+                {loadingRoute ? 'Calculando ruta óptima...' : 'Avanzar al Ruteo Óptimo'}
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                      <span>Peso ({bpRes.resultado.peso_total_kg} / {bpRes.resultado.peso_maximo_kg} kg)</span>
-                      <span>{bpRes.resultado.porcentaje_ocupacion_peso}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
-                      <div
-                        className={`h-full ${bpRes.resultado.porcentaje_ocupacion_peso > 100 ? 'bg-red-600' : bpRes.resultado.porcentaje_ocupacion_peso >= 90 ? 'bg-amber-500' : 'bg-emerald-600'}`}
-                        style={{ width: `${Math.min(100, bpRes.resultado.porcentaje_ocupacion_peso)}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                      <span>Volumen ({bpRes.resultado.volumen_ocupado_m3} / {bpRes.resultado.volumen_maximo_m3} m³)</span>
-                      <span>{bpRes.resultado.porcentaje_ocupacion_volumen}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
-                      <div
-                        className={`h-full ${bpRes.resultado.porcentaje_ocupacion_volumen > 100 ? 'bg-red-600' : bpRes.resultado.porcentaje_ocupacion_volumen >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`}
-                        style={{ width: `${Math.min(100, bpRes.resultado.porcentaje_ocupacion_volumen)}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {bpRes.resultado.sugerencia && (
-                  <p className="mt-3 text-xs font-medium text-red-800 bg-white/70 rounded-lg p-2.5 border border-red-200">
-                    {bpRes.resultado.sugerencia}
-                  </p>
+          <div
+            className={`rounded-2xl border p-4 sm:p-5 ${
+              bpRes.resultado.aprobado
+                ? 'border-emerald-200 bg-emerald-50/70'
+                : 'border-red-300 bg-red-50'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-sm">
+                {bpRes.resultado.aprobado ? (
+                  <>
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    <span className="text-emerald-950">Carga aprobada: entra perfecto en {bpRes.vehiculo.patente}</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="h-5 w-5 text-red-600" />
+                    <span className="text-red-900">Desborde de capacidad (Contingencia C-03)</span>
+                  </>
                 )}
               </div>
-
-              <TruckCargo3DViewer
-                largoCm={bpRes.vehiculo.largoCajaCm}
-                anchoCm={bpRes.vehiculo.anchoCajaCm}
-                altoCm={bpRes.vehiculo.altoCajaCm}
-                bultos={bpRes.resultado.bultos_ubicados}
-                distribucionEjes={bpRes.resultado.distribucion_ejes}
-                pesoMaxEjeKg={bpRes.vehiculo.pesoMaximoEjeKg}
-                titulo={`Estiba 3D — ${bpRes.vehiculo.patente} (${bpRes.vehiculo.marcaModelo})`}
-              />
+              <span className="text-xs font-mono font-semibold text-slate-600">
+                {bpRes.resultado.bultos_ubicados.length}/{bpRes.resultado.total_bultos} bultos · {bpRes.resultado.tiempo_procesamiento_ms} ms
+              </span>
             </div>
-          )}
 
-          {!bpRes && !planRes && (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500 space-y-2">
-              <Layers className="h-10 w-10 mx-auto text-slate-300" />
-              <div className="text-sm font-semibold text-slate-700">
-                Seleccioná los pedidos y ejecutá el Cubicaje 3D o la Optimización CVRP
+            <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="bg-white/80 rounded-xl p-3 border border-black/5">
+                <div className="flex justify-between font-bold text-slate-700 mb-1.5">
+                  <span>Peso ({bpRes.resultado.peso_total_kg} / {bpRes.resultado.peso_maximo_kg} kg)</span>
+                  <span>{bpRes.resultado.porcentaje_ocupacion_peso}%</span>
+                </div>
+                <div className="h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${bpRes.resultado.porcentaje_ocupacion_peso > 100 ? 'bg-red-600' : bpRes.resultado.porcentaje_ocupacion_peso >= 90 ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                    style={{ width: `${Math.min(100, bpRes.resultado.porcentaje_ocupacion_peso)}%` }}
+                  />
+                </div>
               </div>
-              <p className="text-xs max-w-md mx-auto">
-                Acá vas a ver el simulador 3D interactivo de carga dentro de la caja del camión y el mapa optimizado de escuelas de San Juan.
-              </p>
+              <div className="bg-white/80 rounded-xl p-3 border border-black/5">
+                <div className="flex justify-between font-bold text-slate-700 mb-1.5">
+                  <span>Volumen ({bpRes.resultado.volumen_ocupado_m3} / {bpRes.resultado.volumen_maximo_m3} m³)</span>
+                  <span>{bpRes.resultado.porcentaje_ocupacion_volumen}%</span>
+                </div>
+                <div className="h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${bpRes.resultado.porcentaje_ocupacion_volumen > 100 ? 'bg-red-600' : bpRes.resultado.porcentaje_ocupacion_volumen >= 90 ? 'bg-amber-500' : 'bg-blue-600'}`}
+                    style={{ width: `${Math.min(100, bpRes.resultado.porcentaje_ocupacion_volumen)}%` }}
+                  />
+                </div>
+              </div>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Resultado Ruteo CVRP / TSP */}
-      {planRes && (
-        <div className="space-y-5 border-t border-slate-200 pt-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <RouteIcon className="h-5 w-5 text-emerald-600" />
-              <h3 className="text-lg font-bold text-slate-900">
-                Rutas Óptimas Generadas ({planRes.hojasRuta.length} vehículo{planRes.hojasRuta.length > 1 ? 's' : ''})
-              </h3>
-            </div>
-            <div className="flex flex-wrap gap-2 text-xs font-semibold">
-              <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-700">
-                Matriz: {planRes.fuenteMatriz}
-              </span>
-              <span className="rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1">
-                Distancia CVRP: {planRes.distanciaTotalFlotaKm} km
-              </span>
+            {bpRes.resultado.sugerencia && (
+              <div className="mt-3 rounded-xl bg-white p-3 border border-red-200 text-xs font-medium text-red-800">
+                {bpRes.resultado.sugerencia}
+              </div>
+            )}
+          </div>
+
+          <TruckCargo3DViewer
+            largoCm={bpRes.vehiculo.largoCajaCm}
+            anchoCm={bpRes.vehiculo.anchoCajaCm}
+            altoCm={bpRes.vehiculo.altoCajaCm}
+            bultos={bpRes.resultado.bultos_ubicados}
+            distribucionEjes={bpRes.resultado.distribucion_ejes}
+            pesoMaxEjeKg={bpRes.vehiculo.pesoMaximoEjeKg}
+            titulo={`Simulación 3D — ${bpRes.vehiculo.patente}`}
+          />
+        </div>
+      )}
+
+      {/* ==================== PASO 3: RUTA ÓPTIMA EN MAPA + PLAN LIFO ==================== */}
+      {step === 3 && planRes && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" /> Armar otro viaje
+            </button>
+            <div className="flex flex-wrap gap-1.5">
+              <StatusBadge tone="slate">Matriz: {planRes.fuenteMatriz}</StatusBadge>
+              <StatusBadge tone="emerald">
+                <RouteIcon className="h-3 w-3" /> {planRes.distanciaTotalFlotaKm} km
+              </StatusBadge>
               {planRes.ahorroKmPct !== undefined && planRes.ahorroKmPct > 0 && (
-                <span className="rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 px-3 py-1">
-                  Ahorro vs. Manual: -{planRes.ahorroKmPct}% ({planRes.distanciaManualReferenciaKm} km)
-                </span>
+                <StatusBadge tone="blue">
+                  Ahorro -{planRes.ahorroKmPct}% vs Manual
+                </StatusBadge>
               )}
-              <span className="rounded-full bg-blue-50 text-blue-800 px-3 py-1">
-                Cómputo: {planRes.tiempoProcesamientoMs} ms
-              </span>
             </div>
           </div>
 
           {planRes.pedidosAislados.length > 0 && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
-                Nodos aislados preventivamente por Contingencia C-04 (sin geolocalización verificada):
-              </div>
+            <AlertBanner variant="warning" title="Escuelas excluidas preventivamente (Contingencia C-04)">
               {planRes.pedidosAislados.map((a) => (
                 <div key={a.pedidoId}>
-                  • Pedido #{a.pedidoId} — <strong>{a.institucionNombre}</strong> (CUE {a.cue}): corrija sus coordenadas en el módulo <em>Pedidos / Instituciones</em>.
+                  • <strong>{a.institucionNombre}</strong> (CUE {a.cue}): sin coordenadas verificadas.
                 </div>
               ))}
-            </div>
+            </AlertBanner>
           )}
 
           <SanJuanRouteMap
             hojas={planRes.hojasRuta}
             manualGeoJson={planRes.geometriaManualGeoJson}
             manualKm={planRes.distanciaManualReferenciaKm}
-            height={420}
+            height={380}
           />
 
-          {/* Selector de hoja de ruta generada para inspeccionar su estiba 3D LIFO y paradas */}
           {planRes.hojasRuta.length > 1 && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               {planRes.hojasRuta.map((h, i) => (
                 <button
                   key={h.id}
                   onClick={() => setActiveHojaIdx(i)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+                  className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold border cursor-pointer ${
                     activeHojaIdx === i
-                      ? 'bg-[#0F2A4A] text-white border-[#0F2A4A]'
+                      ? 'bg-[#0B2545] text-white border-[#0B2545]'
                       : 'bg-white text-slate-700 border-slate-200'
                   }`}
                 >
-                  Hoja #{h.id} · {h.vehiculo?.patente} ({h.paradas.length} escuelas · {h.distanciaTotalKm} km)
+                  Hoja #{h.id} · {h.vehiculo?.patente} ({h.paradas.length} escuelas)
                 </button>
               ))}
             </div>
@@ -441,7 +587,7 @@ export const PlanificacionPage: React.FC = () => {
               anchoCm={activeHoja.vehiculo.anchoCajaCm}
               altoCm={activeHoja.vehiculo.altoCajaCm}
               bultos={activeHoja.planEstibaJson}
-              titulo={`Plan de Estiba 3D LIFO — Hoja #${activeHoja.id} (${activeHoja.vehiculo.patente})`}
+              titulo={`Plan de Estiba LIFO — Hoja #${activeHoja.id} (${activeHoja.vehiculo.patente})`}
             />
           )}
         </div>

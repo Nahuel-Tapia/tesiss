@@ -1,4 +1,8 @@
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3001/api/v1';
+const API_BASE =
+  import.meta.env.VITE_API_URL ??
+  (typeof window !== 'undefined'
+    ? `http://${window.location.hostname}:3001/api/v1`
+    : 'http://localhost:3001/api/v1');
 
 let accessToken: string | null = sessionStorage.getItem('sj_access_token');
 let onSessionExpiredCb: (() => void) | null = null;

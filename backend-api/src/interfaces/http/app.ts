@@ -10,9 +10,20 @@ export function createApp(useCases: AppUseCases, corsOrigin = 'http://localhost:
   const app = express();
 
   app.use(helmet({ crossOriginResourcePolicy: false }));
+  const allowedOrigins = corsOrigin.split(',').map((s) => s.trim());
   app.use(
     cors({
-      origin: corsOrigin.split(',').map((s) => s.trim()),
+      origin: (origin, callback) => {
+        // Permite peticiones sin origin (curl/Postman) y orígenes configurados o red LAN en desarrollo mobile
+        if (
+          !origin ||
+          allowedOrigins.includes(origin) ||
+          /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)
+        ) {
+          return callback(null, true);
+        }
+        return callback(new Error('Origen CORS no autorizado'));
+      },
       credentials: true,
       exposedHeaders: ['X-Fallback-Format', 'Content-Disposition'],
     })

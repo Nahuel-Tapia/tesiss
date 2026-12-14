@@ -1,0 +1,18 @@
+{
+  "name": "Logística Escolar 3D — San Juan",
+  "short_name": "Logística SJ",
+  "description": "Sistema Inteligente de Optimización Logística y Captura 3D — Ministerio de Educación de San Juan",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F2A4A",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

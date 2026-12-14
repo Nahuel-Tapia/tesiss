@@ -80,8 +80,8 @@ export const TruckCargo3DViewer: React.FC<Props> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth || 640;
-    const height = 400;
+    const width = container.clientWidth || 360;
+    const height = container.clientHeight || 360;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0F172A');
@@ -318,7 +318,7 @@ export const TruckCargo3DViewer: React.FC<Props> = ({
         </div>
       </div>
 
-      <div ref={mountRef} className="w-full h-[400px] bg-slate-900" />
+      <div ref={mountRef} className="w-full h-[290px] sm:h-[400px] bg-slate-900 touch-none" />
 
       {/* Distribución Física por Eje y Centro de Gravedad */}
       {distribucionEjes && (
